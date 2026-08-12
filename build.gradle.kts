@@ -16,6 +16,9 @@ hytale {
     // serverVersion inherited from hytaleWorkspace
 }
 
+tasks.named<Jar>("jar") {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
 
 repositories {
     mavenCentral()

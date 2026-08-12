@@ -29,10 +29,12 @@ class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
     lateinit var database: TiltifyDonationsDatabase
         private set
 
-    val httpClient = TiltifyHttpClient(
-        clientId = config.clientId,
-        clientSecret = config.clientSecret
-    )
+    val httpClient by lazy {
+        TiltifyHttpClient(
+            clientId = config.clientId,
+            clientSecret = config.clientSecret
+        )
+    }
 
     private var httpServer: HttpServer? = null
 
