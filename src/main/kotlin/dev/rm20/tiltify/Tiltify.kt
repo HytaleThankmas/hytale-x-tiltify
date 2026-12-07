@@ -1,14 +1,18 @@
 package dev.rm20.tiltify
 
 import com.hypixel.hytale.logger.HytaleLogger
+import com.hypixel.hytale.server.core.HytaleServer
 import com.hypixel.hytale.server.core.plugin.JavaPlugin
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit
 import com.hypixel.hytale.server.core.util.Config
+import com.melodic.thankmasnet.LeaderLock
+import com.melodic.thankmasnet.ThankmasNet
 import com.sun.net.httpserver.HttpServer
-import dev.rm20.tiltify.config.TiltifyConfig
 import dev.rm20.tiltify.api.TiltifyAPI
 import dev.rm20.tiltify.api.TiltifyProvider
+import dev.rm20.tiltify.config.TiltifyConfig
 import dev.rm20.tiltify.database.TiltifyDonationsDatabase
+import dev.rm20.tiltify.iEvent.TiltifyDonationEvent
 import dev.rm20.tiltify.tiltifyAPI.http.TiltifyHttpClient
 import dev.rm20.tiltify.tiltifyAPI.webhook.SubscribeManager.subscribeToTiltify
 import dev.rm20.tiltify.tiltifyAPI.webhook.SubscribeManager.unsubscribeFromTiltify
@@ -17,8 +21,10 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.http.HttpClient
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
-
 
 class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
 
@@ -35,9 +41,16 @@ class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
     )
 
     private var httpServer: HttpServer? = null
+    private var leaderLock: LeaderLock? = null
+    private var leaderCheckTask: ScheduledFuture<*>? = null
+    private val subscribedAsLeader = AtomicBoolean(false)
 
-    val api: TiltifyAPI by lazy { TiltifyProvider(database,httpClient) }
+    val api: TiltifyAPI by lazy { TiltifyProvider(database, httpClient) }
+
     companion object {
+        const val DONATION_BUS_TOPIC = TiltifyDonationsDatabase.DONATION_BUS_TOPIC
+        const val LEADER_NAME = "tiltify.webhook"
+
         @JvmStatic
         lateinit var instance: Tiltify
             private set
@@ -59,22 +72,48 @@ class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
         configWrapper.save()
         configWrapper.load()
 
-        database = TiltifyDonationsDatabase()
+        database = TiltifyDonationsDatabase(ThankmasNet.get().core().db())
     }
 
     override fun start() {
         LOGGER.at(Level.INFO).log("Starting Hytale x Tiltify!")
+        val netCore = ThankmasNet.get().core()
+
+        netCore.bus().subscribe(DONATION_BUS_TOPIC, TiltifyDonationEvent::class.java) { event ->
+            netCore.ioExecutor().execute {
+                HytaleServer.get().eventBus.dispatchFor(TiltifyDonationEvent::class.java).dispatch(event)
+            }
+        }
+
+        val lock = netCore.leader(LEADER_NAME)
+        leaderLock = lock
+
         startWebhookServer()
         if (config.autoSubscribeOnStart) {
-            subscribeToTiltify()
+            leaderCheckTask = netCore.scheduler().scheduleAtFixedRate({
+                try {
+                    if (lock.isLeader) {
+                        if (subscribedAsLeader.compareAndSet(false, true)) {
+                            LOGGER.at(Level.INFO).log("Acquired Tiltify webhook leadership; subscribing to Tiltify...")
+                            subscribeToTiltify()
+                        }
+                    } else {
+                        subscribedAsLeader.set(false)
+                    }
+                } catch (e: Exception) {
+                    LOGGER.at(Level.WARNING).log("Error during Tiltify leader subscription check", e)
+                }
+            }, 0, 5, TimeUnit.SECONDS)
         }
     }
 
     override fun shutdown() {
         LOGGER.at(Level.INFO).log("Shutting down Hytale x Tiltify!")
-        if (config.autoUnsubscribeOnShutdown) {
+        leaderCheckTask?.cancel(false)
+        if (config.autoUnsubscribeOnShutdown && leaderLock?.isLeader == true) {
             unsubscribeFromTiltify()
         }
+        leaderLock?.close()
         stopWebhookServer()
     }
 
@@ -95,9 +134,4 @@ class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
         httpServer?.stop(0)
         LOGGER.at(Level.INFO).log("Tiltify Webhook listener stopped.")
     }
-
-
-
-
-
 }

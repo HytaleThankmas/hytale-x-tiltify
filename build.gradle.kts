@@ -1,73 +1,45 @@
 plugins {
-    idea
-    java
-    id("com.azuredoom.hytale-tools") version "1.+"
-    kotlin("jvm") version "2.3.20"
+    id("gg.ginco.hygradle")
+    kotlin("jvm") version "2.3.21"
 }
 
+version = "1.0.1"
 
-tasks.withType<Javadoc>().configureEach {
-    (options as org.gradle.external.javadoc.StandardJavadocDocletOptions).addStringOption("Xdoclint:-missing", "-quiet")
+hytale {
+    group = "dev.rm20"
+    name = "Hytale x Tiltify"
+    description = "A hytale plugin to intergrate tiltify's API"
+    mainClass = "dev.rm20.tiltify.Tiltify"
+    author("Hytale Thankmas Team")
+
+    bundleDependencies = true
+    // serverVersion inherited from hytaleWorkspace
+
+    depends("Melodic:ThankmasNet", "*")
 }
-
-group = project.property("group").toString()
 
 tasks.named<Jar>("jar") {
-  archiveBaseName.set(project.property("mod_name").toString())
-  archiveVersion.set(project.property("version").toString())
-}
-
-java {
-    toolchain.languageVersion.set(JavaLanguageVersion.of(property("java_version").toString().toInt()))
-}
-
-hytaleTools {
-    javaVersion = property("java_version").toString().toInt()
-    hytaleVersion = property("hytale_version").toString()
-    manifestServerVersion = property("manifestServerVersion").toString()
-    manifestGroup = property("manifest_group").toString()
-    modId = property("mod_id").toString()
-    modDescription = property("mod_description").toString()
-    modUrl = property("mod_url").toString()
-    mainClass = property("main_class").toString()
-    modCredits = property("mod_author").toString()
-    manifestDependencies = property("manifest_dependencies").toString()
-    manifestOptionalDependencies = property("manifest_opt_dependencies").toString()
-    curseforgeId = property("curseforgeID").toString()
-    disabledByDefault = property("disabled_by_default").toString().toBoolean()
-    includesPack = property("includes_pack").toString().toBoolean()
-    injectServerJavadocsIntoSources = property("inject_server_javadocs_into_sources").toString().toBoolean()
-    generateAssetsBinary = property("generateAssetsBinary").toString().toBoolean()
-    patchline = property("patchline").toString()
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 repositories {
     mavenCentral()
     maven { url = uri("https://jitpack.io") }
+    maven { url = uri("https://gitlab.melodicalbuild.com/api/v4/projects/72/packages/maven") }
 }
 
 dependencies {
     implementation("org.json:json:20240303")
-    implementation(platform("org.jetbrains.exposed:exposed-bom:1.4.0"))
-    implementation("org.jetbrains.exposed:exposed-core")
-    implementation("org.jetbrains.exposed:exposed-jdbc")
-    implementation("org.jetbrains.exposed:exposed-dao")
-    implementation("org.jetbrains.exposed:exposed-java-time")
-
-    implementation("org.xerial:sqlite-jdbc:3.45.1.0")
-    implementation("org.slf4j:slf4j-simple:2.0.12")
     implementation("com.github.rm20killer:CodecAnnotation:1.0.0")
-}
-sourceSets {
-    main {
-        java.setSrcDirs(emptyList<String>())
-        kotlin.setSrcDirs(listOf("src/main/kotlin"))
-    }
+    compileOnly("com.melodic:ThankmasNet:1.0.1")
+
+    testImplementation(kotlin("test"))
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation("com.melodic:ThankmasNet:1.0.1")
+    testImplementation("com.google.code.gson:gson:2.11.0")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-idea {
-    module {
-        isDownloadSources = true
-        isDownloadJavadoc = true
-    }
+tasks.test {
+    useJUnitPlatform()
 }

@@ -1,6 +1,6 @@
 package dev.rm20.tiltify.tiltifyAPI.webhook
 
-import com.hypixel.hytale.server.core.HytaleServer
+import com.melodic.thankmasnet.ThankmasNet
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpHandler
 import dev.rm20.tiltify.Tiltify
@@ -11,6 +11,7 @@ import dev.rm20.tiltify.database.TiltifyDonationsDatabase
 import dev.rm20.tiltify.iEvent.TiltifyDonationEvent
 import dev.rm20.tiltify.models.*
 import org.json.JSONObject
+import redis.clients.jedis.params.SetParams
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.*
@@ -210,9 +211,15 @@ class TiltifyWebhook {
                 meta = eventMeta
             )
 
-            LOGGER.at(Level.INFO).log("Dispatching donation event $donationId ($amountValue $currency) for player: ${hytaleUuid ?: hytaleUsername ?:donorName}")
-            // Dispatch Event to Hytale Event Bus
-            HytaleServer.get().eventBus.dispatchFor(TiltifyDonationEvent::class.java).dispatch(event)
+            val netCore = ThankmasNet.get().core()
+            val guardKey = netCore.key("tiltify:donation:$donationId")
+            if ("OK" != netCore.redis().set(guardKey, "1", SetParams.setParams().nx().ex(3600))) {
+                LOGGER.at(Level.INFO).log("Donation $donationId already broadcast by another server.")
+                return
+            }
+
+            LOGGER.at(Level.INFO).log("Publishing donation event $donationId ($amountValue $currency) for player: ${hytaleUuid ?: hytaleUsername ?: donorName}")
+            netCore.bus().publish(Tiltify.DONATION_BUS_TOPIC, event)
         }
 
         private fun isSignatureValid(

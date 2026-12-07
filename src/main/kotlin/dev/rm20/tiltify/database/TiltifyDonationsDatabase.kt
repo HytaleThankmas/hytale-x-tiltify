@@ -1,61 +1,16 @@
 package dev.rm20.tiltify.database
 
 import com.google.gson.Gson
-import dev.rm20.tiltify.Tiltify
+import com.melodic.thankmasnet.Db
+import com.melodic.thankmasnet.ThankmasNet
 import dev.rm20.tiltify.models.RewardInfo
-import org.jetbrains.exposed.v1.core.SortOrder
-import org.jetbrains.exposed.v1.core.Table
-import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.lowerCase
-import org.jetbrains.exposed.v1.core.or
-import org.jetbrains.exposed.v1.javatime.datetime
-import org.jetbrains.exposed.v1.jdbc.Database
-import org.jetbrains.exposed.v1.jdbc.SchemaUtils
-import org.jetbrains.exposed.v1.jdbc.select
-import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.jetbrains.exposed.v1.jdbc.update
-import org.jetbrains.exposed.v1.jdbc.upsert
-import java.io.File
-import java.time.LocalDateTime
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.sql.ResultSet
 import java.util.UUID
-import java.util.concurrent.locks.ReentrantLock
 import java.util.logging.Level
-import kotlin.concurrent.withLock
+import java.util.logging.Logger
 
-/**
- * Donors table
- * Singleton object — a single shared instance.
- *
- * @constructor Creates a new DonorsTable
- */
-object DonorsTable : Table("donors") {
-    val email = varchar("email", 255)
-    val name = varchar("name", 255)
-    val hytaleUuid = varchar("hytale_uuid", 36).nullable()
-    val hytaleUsername = varchar("hytale_username", 255).nullable()
-    val totalDonated = double("total_donated").default(0.0)
-
-    override val primaryKey = PrimaryKey(email)
-}
-
-/**
- * Donation table
- * Singleton object — a single shared instance.
- *
- * @constructor Creates a new DonationTable
- */
-object DonationTable : Table("donations") {
-    val id = varchar("id", 255)
-    val donorEmail = reference("donor_email", DonorsTable.email)
-    val amount = double("amount")
-    val currency = varchar("currency", 10)
-    val comment = text("comment").nullable()
-    val rewardJson = text("reward_json").nullable()
-    val timestamp = datetime("timestamp").default(LocalDateTime.now())
-
-    override val primaryKey = PrimaryKey(id)
-}
 
 /**
  * Saved DonationData
@@ -99,45 +54,33 @@ data class DonorProfile(
     val donations: List<DonationData>
 )
 
-/**
- * Tiltify donations database
- *
- * @constructor Creates a new TiltifyDonationsDatabase
- */
-class TiltifyDonationsDatabase {
-    private val DB_PATH: String = "mods/dev.rm20_hytale_tiltify/Data/tiltify_donations.db"
-    private val gson = Gson()
-    private val writeLock = ReentrantLock(true)
+class TiltifyDonationsDatabase(
+    private val db: Db = ThankmasNet.get().core().db()
+) {
+    companion object {
+        private val LOGGER = Logger.getLogger(TiltifyDonationsDatabase::class.java.name)
+        const val MODULE = "tiltify"
+        val MIGRATIONS = arrayOf("db/tiltify/V1__tiltify_tables.sql")
+        const val DONATION_BUS_TOPIC = "tiltify.donation"
 
-    init {
-        init()
-    }
+        fun hashEmail(email: String?, fallbackName: String = ""): String {
+            val normalized = email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+                ?: "anon:${fallbackName.trim().lowercase()}"
+            return sha256Hex(normalized)
+        }
 
-    private fun init() {
-        try {
-            val dbFile = File(DB_PATH)
-            val parentDir = dbFile.parentFile
-            if (parentDir != null && !parentDir.exists()) {
-                if (parentDir.mkdirs()) {
-                    Tiltify.LOGGER.at(Level.INFO).log("Created database directory: ${parentDir.path}")
-                }
-            }
-
-            Database.connect(
-                url = "jdbc:sqlite:$DB_PATH?journal_mode=WAL&synchronous=NORMAL&busy_timeout=10000",
-                driver = "org.sqlite.JDBC"
-            )
-
-            // create missing tables
-            writeLock.withLock {
-                transaction {
-                    SchemaUtils.create(DonorsTable, DonationTable)
-                }
-            }
-        } catch (e: Exception) {
-            Tiltify.LOGGER.at(Level.SEVERE).log("Failed to initialize tiltify_donations.db", e)
+        private fun sha256Hex(input: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(StandardCharsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
         }
     }
+
+    private val gson = Gson()
+
+    init {
+        db.migrate(MODULE, TiltifyDonationsDatabase::class.java.classLoader, *MIGRATIONS)
+    }
+
 
     /**
      * Saves a donation and creates/updates the associated donor profile atomically.
@@ -156,52 +99,60 @@ class TiltifyDonationsDatabase {
         username: String?,
         donation: DonationData
     ): SaveResult {
-        val keyEmail = email?.lowercase()?.takeIf { it.isNotBlank() } ?: "anon_${name.lowercase()}"
+        val keyEmail = hashEmail(email, name)
 
-        return writeLock.withLock {
-            try {
-                transaction {
-                    // Checks for dupes
-                    val exists = DonationTable.selectAll()
-                        .where { DonationTable.id eq donation.id }
-                        .count() > 0
-
-                    if (exists) {
-                        return@transaction SaveResult.DUPLICATE
-                    }
-
-                    // Update donors info
-                    val currentTotal = DonorsTable
-                        .select(DonorsTable.totalDonated)
-                        .where { DonorsTable.email eq keyEmail }
-                        .singleOrNull()
-                        ?.get(DonorsTable.totalDonated) ?: 0.0
-
-                    DonorsTable.upsert(DonorsTable.email) { stmt ->
-                        stmt[DonorsTable.email] = keyEmail
-                        stmt[DonorsTable.name] = name
-                        if (uuid != null) stmt[DonorsTable.hytaleUuid] = uuid.toString()
-                        if (username != null) stmt[DonorsTable.hytaleUsername] = username
-                        stmt[DonorsTable.totalDonated] = currentTotal + donation.amount
-                    }
-
-                    // Update donations
-                    DonationTable.upsert(DonationTable.id) { stmt ->
-                        stmt[DonationTable.id] = donation.id
-                        stmt[DonationTable.donorEmail] = keyEmail
-                        stmt[DonationTable.amount] = donation.amount
-                        stmt[DonationTable.currency] = donation.currency
-                        stmt[DonationTable.comment] = donation.comment
-                        stmt[DonationTable.rewardJson] = donation.reward?.let { gson.toJson(it) }
-                        stmt[DonationTable.timestamp] = LocalDateTime.now()
-                    }
-
-                    SaveResult.SUCCESS
+        return try {
+            db.transaction { conn ->
+                conn.prepareStatement(
+                    """
+                    INSERT INTO tiltify_donors (email, name, hytale_uuid, hytale_username, total_donated)
+                    VALUES (?, ?, ?, ?, 0.0)
+                    ON CONFLICT (email) DO UPDATE
+                    SET name = EXCLUDED.name,
+                        hytale_uuid = COALESCE(EXCLUDED.hytale_uuid, tiltify_donors.hytale_uuid),
+                        hytale_username = COALESCE(EXCLUDED.hytale_username, tiltify_donors.hytale_username)
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setString(1, keyEmail)
+                    ps.setString(2, name)
+                    ps.setObject(3, uuid)
+                    ps.setString(4, username)
+                    ps.executeUpdate()
                 }
-            } catch (e: Exception) {
-                Tiltify.LOGGER.at(Level.SEVERE).log("Failed to save donation ${donation.id} for $keyEmail", e)
-                SaveResult.ERROR
+
+                val inserted = conn.prepareStatement(
+                    """
+                    INSERT INTO tiltify_donations (id, donor_email, amount, currency, comment, reward_json)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO NOTHING
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setString(1, donation.id)
+                    ps.setString(2, keyEmail)
+                    ps.setDouble(3, donation.amount)
+                    ps.setString(4, donation.currency)
+                    ps.setString(5, donation.comment)
+                    ps.setString(6, donation.reward?.let { gson.toJson(it) })
+                    ps.executeUpdate()
+                }
+
+                if (inserted == 0) {
+                    return@transaction SaveResult.DUPLICATE
+                }
+
+                conn.prepareStatement(
+                    "UPDATE tiltify_donors SET total_donated = total_donated + ? WHERE email = ?"
+                ).use { ps ->
+                    ps.setDouble(1, donation.amount)
+                    ps.setString(2, keyEmail)
+                    ps.executeUpdate()
+                }
+
+                SaveResult.SUCCESS
             }
+        } catch (e: Exception) {
+            LOGGER.log(Level.SEVERE, "Failed to save donation ${donation.id} for $keyEmail", e)
+            SaveResult.ERROR
         }
     }
 
@@ -212,46 +163,28 @@ class TiltifyDonationsDatabase {
      * @return the donor profile
      */
     fun getDonorProfileByEmail(emailOrName: String): DonorProfile? {
-        val key = emailOrName.lowercase()
-
+        val normalized = emailOrName.trim().lowercase()
+        val hashedEmail = sha256Hex(normalized)
         return try {
-            transaction {
-                val donorRow = DonorsTable.selectAll().where {
-                    (DonorsTable.email eq key) or (DonorsTable.name.lowerCase() eq key)
-                }.singleOrNull() ?: return@transaction null
-
-                val donorEmail = donorRow[DonorsTable.email]
-
-                val donationsList = DonationTable.selectAll()
-                    .where { DonationTable.donorEmail eq donorEmail }
-                    .orderBy(DonationTable.timestamp to SortOrder.DESC)
-                    .map { row ->
-                        val rewardRaw = row[DonationTable.rewardJson]
-                        val parsedReward = rewardRaw?.let { gson.fromJson(it, RewardInfo::class.java) }
-
-                        DonationData(
-                            id = row[DonationTable.id],
-                            amount = row[DonationTable.amount],
-                            currency = row[DonationTable.currency],
-                            comment = row[DonationTable.comment],
-                            reward = parsedReward,
-                            timestamp = row[DonationTable.timestamp].toString()
-                        )
+            db.query { conn ->
+                conn.prepareStatement(
+                    """
+                    SELECT email, name, hytale_uuid, hytale_username, total_donated
+                    FROM tiltify_donors
+                    WHERE email = ? OR lower(name) = ?
+                    LIMIT 1
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setString(1, hashedEmail)
+                    ps.setString(2, normalized)
+                    ps.executeQuery().use { rs ->
+                        if (!rs.next()) return@query null
+                        buildDonorProfile(conn, rs)
                     }
-
-                val uuidStr = donorRow[DonorsTable.hytaleUuid]
-
-                DonorProfile(
-                    email = donorEmail,
-                    name = donorRow[DonorsTable.name],
-                    hytaleUuid = uuidStr?.let { UUID.fromString(it) },
-                    hytaleUsername = donorRow[DonorsTable.hytaleUsername],
-                    totalDonated = donorRow[DonorsTable.totalDonated],
-                    donations = donationsList
-                )
+                }
             }
         } catch (e: Exception) {
-            Tiltify.LOGGER.at(Level.SEVERE).log("Failed to load donor profile for: $emailOrName", e)
+            LOGGER.log(Level.SEVERE, "Failed to load donor profile for: $emailOrName", e)
             null
         }
     }
@@ -264,17 +197,17 @@ class TiltifyDonationsDatabase {
      * @return `true` if the condition holds, `false` otherwise
      */
     fun updateDonationComment(donationId: String, newComment: String): Boolean {
-        return writeLock.withLock {
-            try {
-                transaction {
-                    DonationTable.update({ DonationTable.id eq donationId }) {
-                        it[comment] = newComment
-                    }
-                } > 0
-            } catch (e: Exception) {
-                Tiltify.LOGGER.at(Level.SEVERE).log("Failed to update comment for donation $donationId", e)
-                false
+        return try {
+            db.query { conn ->
+                conn.prepareStatement("UPDATE tiltify_donations SET comment = ? WHERE id = ?").use { ps ->
+                    ps.setString(1, newComment)
+                    ps.setString(2, donationId)
+                    ps.executeUpdate() > 0
+                }
             }
+        } catch (e: Exception) {
+            LOGGER.log(Level.SEVERE, "Failed to update comment for donation $donationId", e)
+            false
         }
     }
 
@@ -287,19 +220,21 @@ class TiltifyDonationsDatabase {
      * @return `true` if the condition holds, `false` otherwise
      */
     fun linkPlayerToDonor(email: String, uuid: UUID, username: String): Boolean {
-        val keyEmail = email.lowercase()
-        return writeLock.withLock {
-            try {
-                transaction {
-                    DonorsTable.update({ DonorsTable.email eq keyEmail }) {
-                        it[hytaleUuid] = uuid.toString()
-                        it[hytaleUsername] = username
-                    }
-                } > 0
-            } catch (e: Exception) {
-                Tiltify.LOGGER.at(Level.SEVERE).log("Failed to link player $username to email $email", e)
-                false
+        val keyEmail = hashEmail(email)
+        return try {
+            db.query { conn ->
+                conn.prepareStatement(
+                    "UPDATE tiltify_donors SET hytale_uuid = ?, hytale_username = ? WHERE email = ?"
+                ).use { ps ->
+                    ps.setObject(1, uuid)
+                    ps.setString(2, username)
+                    ps.setString(3, keyEmail)
+                    ps.executeUpdate() > 0
+                }
             }
+        } catch (e: Exception) {
+            LOGGER.log(Level.SEVERE, "Failed to link player $username to email $email", e)
+            false
         }
     }
 
@@ -310,46 +245,74 @@ class TiltifyDonationsDatabase {
      * @return the donor profile
      */
     fun getDonorProfileByUuid(uuid: UUID): DonorProfile? {
-        val uuidStr = uuid.toString()
-
         return try {
-            transaction {
-                val donorRow = DonorsTable.selectAll().where {
-                    DonorsTable.hytaleUuid eq uuidStr
-                }.singleOrNull() ?: return@transaction null
-
-                val donorEmail = donorRow[DonorsTable.email]
-
-                val donationsList = DonationTable.selectAll()
-                    .where { DonationTable.donorEmail eq donorEmail }
-                    .orderBy(DonationTable.timestamp to SortOrder.DESC)
-                    .map { row ->
-                        val rewardRaw = row[DonationTable.rewardJson]
-                        val parsedReward = rewardRaw?.let { gson.fromJson(it, RewardInfo::class.java) }
-
-                        DonationData(
-                            id = row[DonationTable.id],
-                            amount = row[DonationTable.amount],
-                            currency = row[DonationTable.currency],
-                            comment = row[DonationTable.comment],
-                            reward = parsedReward,
-                            timestamp = row[DonationTable.timestamp].toString()
-                        )
+            db.query { conn ->
+                conn.prepareStatement(
+                    """
+                    SELECT email, name, hytale_uuid, hytale_username, total_donated
+                    FROM tiltify_donors
+                    WHERE hytale_uuid = ?
+                    LIMIT 1
+                    """.trimIndent()
+                ).use { ps ->
+                    ps.setObject(1, uuid)
+                    ps.executeQuery().use { rs ->
+                        if (!rs.next()) return@query null
+                        buildDonorProfile(conn, rs)
                     }
-
-                DonorProfile(
-                    email = donorEmail,
-                    name = donorRow[DonorsTable.name],
-                    hytaleUuid = uuid,
-                    hytaleUsername = donorRow[DonorsTable.hytaleUsername],
-                    totalDonated = donorRow[DonorsTable.totalDonated],
-                    donations = donationsList
-                )
+                }
             }
         } catch (e: Exception) {
-            Tiltify.LOGGER.at(Level.SEVERE).log("Failed to load donor profile for UUID: $uuid", e)
+            LOGGER.log(Level.SEVERE, "Failed to load donor profile for UUID: $uuid", e)
             null
         }
+    }
+
+    private fun buildDonorProfile(conn: java.sql.Connection, donorRs: ResultSet): DonorProfile {
+        val donorEmail = donorRs.getString("email")
+        val uuidObj = donorRs.getObject("hytale_uuid")
+        val parsedUuid = when (uuidObj) {
+            is UUID -> uuidObj
+            is String -> uuidObj.takeIf { it.isNotBlank() }?.let(UUID::fromString)
+            else -> null
+        }
+
+        val donationsList = mutableListOf<DonationData>()
+        conn.prepareStatement(
+            """
+            SELECT id, amount, currency, comment, reward_json, created_at
+            FROM tiltify_donations
+            WHERE donor_email = ?
+            ORDER BY created_at DESC
+            """.trimIndent()
+        ).use { ps ->
+            ps.setString(1, donorEmail)
+            ps.executeQuery().use { rs ->
+                while (rs.next()) {
+                    val rewardRaw = rs.getString("reward_json")
+                    val parsedReward = rewardRaw?.let { gson.fromJson(it, RewardInfo::class.java) }
+                    donationsList.add(
+                        DonationData(
+                            id = rs.getString("id"),
+                            amount = rs.getDouble("amount"),
+                            currency = rs.getString("currency"),
+                            comment = rs.getString("comment"),
+                            reward = parsedReward,
+                            timestamp = rs.getTimestamp("created_at")?.toInstant()?.toString()
+                        )
+                    )
+                }
+            }
+        }
+
+        return DonorProfile(
+            email = donorEmail,
+            name = donorRs.getString("name"),
+            hytaleUuid = parsedUuid,
+            hytaleUsername = donorRs.getString("hytale_username"),
+            totalDonated = donorRs.getDouble("total_donated"),
+            donations = donationsList
+        )
     }
 
     enum class SaveResult {

@@ -6,8 +6,9 @@ import dev.rm20.tiltify.api.models.CampaignMilestone
 import dev.rm20.tiltify.database.DonationData
 import dev.rm20.tiltify.database.DonorProfile
 import dev.rm20.tiltify.database.TiltifyDonationsDatabase
+import dev.rm20.tiltify.tiltifyAPI.http.CampaignAPI
 import dev.rm20.tiltify.tiltifyAPI.http.TiltifyHttpClient
-import dev.rm20.tiltify.tiltifyAPI.http.endpoints.CampaignApi
+
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -16,7 +17,7 @@ class TiltifyProvider(
     private val httpClient: TiltifyHttpClient
 ) : TiltifyAPI {
 
-    private val campaignApi = CampaignApi(httpClient)
+    private val campaignApi = CampaignAPI(httpClient)
 
     override fun getDonorProfile(emailOrName: String): DonorProfile? {
         return database.getDonorProfileByEmail(emailOrName)
