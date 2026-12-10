@@ -1,0 +1,48 @@
+$C = "../Common.ui";
+
+Group {
+  Anchor: (Height: 54);
+  Padding: (Vertical: 3);
+
+  Group #RowBackground {
+    Anchor: (Full: 0);
+    Background: #14202c;
+    Padding: (Horizontal: 10, Vertical: 4);
+    LayoutMode: Left;
+
+    Group #DonorCol {
+      Anchor: (Width: 180);
+      LayoutMode: Top;
+
+      Label #DonorName {
+        Anchor: (Height: 22);
+        Style: (FontSize: 14, TextColor: #ffffff, RenderBold: true, VerticalAlignment: Center);
+        Text: "Donor";
+      }
+
+      Label #Amount {
+        Anchor: (Height: 18);
+        Style: (FontSize: 12, TextColor: #fcd34d, VerticalAlignment: Center);
+        Text: "$0.00 USD";
+      }
+    }
+
+    Label #Comment {
+      Anchor: (Width: 370);
+      Style: (FontSize: 12, TextColor: #bfcdd5, VerticalAlignment: Center);
+      Text: "—";
+    }
+
+    Label #LinkedHytale {
+      Anchor: (Width: 220);
+      Style: (FontSize: 13, TextColor: #96a9be, RenderBold: true, VerticalAlignment: Center);
+      Text: "Unlinked";
+    }
+
+    $C.@SmallSecondaryTextButton #LinkButton {
+      Anchor: (Width: 96, Height: 28);
+      Padding: (Horizontal: 6);
+      Text: "Link";
+    }
+  }
+}

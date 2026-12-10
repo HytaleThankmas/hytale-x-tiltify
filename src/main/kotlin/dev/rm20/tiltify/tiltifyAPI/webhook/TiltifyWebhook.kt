@@ -10,6 +10,8 @@ import dev.rm20.tiltify.database.TiltifyCache
 import dev.rm20.tiltify.database.TiltifyDonationsDatabase
 import dev.rm20.tiltify.iEvent.TiltifyDonationEvent
 import dev.rm20.tiltify.models.*
+import dev.rm20.tiltify.tiltifyAPI.oauth.TiltifyOAuthService
+import dev.rm20.tiltify.ui.TiltifyDonationsAdminPage
 import org.json.JSONObject
 import redis.clients.jedis.params.SetParams
 import java.nio.charset.StandardCharsets
@@ -128,8 +130,20 @@ class TiltifyWebhook {
                 claimed = false
             )
             // TODO: add in hytale Uuid and Username
-            val hytaleUuid = null
-            val hytaleUsername = null
+            val linkedAccount = email?.takeIf { it.isNotBlank() }?.let { database.getLinkedAccountByEmail(it) }
+                ?: donorName.takeIf { it.isNotBlank() }?.let { database.getLinkedAccountByTiltifyUsername(it) }
+
+            val backupUsername = if (linkedAccount == null) {
+                database.extractBackupUsername(rewardInfo, Tiltify.instance.config.backupUsernameRewardId)
+            } else {
+                null
+            }
+            val resolvedBackupPlayer = backupUsername?.let {
+                TiltifyDonationsAdminPage.resolveHytalePlayer(database, it)
+            }
+
+            val hytaleUuid = linkedAccount?.hytaleUuid ?: resolvedBackupPlayer?.first
+            val hytaleUsername = linkedAccount?.hytaleUsername ?: resolvedBackupPlayer?.second
             val donorInfo = DonorInfo(
                 name = donorName,
                 email = email,
@@ -220,6 +234,36 @@ class TiltifyWebhook {
 
             LOGGER.at(Level.INFO).log("Publishing donation event $donationId ($amountValue $currency) for player: ${hytaleUuid ?: hytaleUsername ?: donorName}")
             netCore.bus().publish(Tiltify.DONATION_BUS_TOPIC, event)
+
+            if (resolvedBackupPlayer != null) {
+                val emailHash = TiltifyDonationsDatabase.hashEmail(email, donorName)
+                val backupAccount = database.confirmUsernameLink(
+                    resolvedBackupPlayer.first,
+                    resolvedBackupPlayer.second,
+                    emailHash
+                )
+                if (backupAccount != null) {
+                    Tiltify.publishAccountLinkEvent(database, backupAccount)
+                }
+            } else if (linkedAccount == null) {
+                val claimName = backupUsername ?: donorName.takeIf { it.isNotBlank() }
+                if (claimName != null) {
+                    val emailHash = TiltifyDonationsDatabase.hashEmail(email, donorName)
+                    runCatching {
+                        netCore.bus().publish(
+                            TiltifyOAuthService.NAME_CLAIM_BUS_TOPIC,
+                            TiltifyOAuthService.PendingNameClaim(
+                                donorName = claimName,
+                                emailHash = emailHash,
+                                amount = amountValue,
+                                currency = currency
+                            )
+                        )
+                    }.onFailure { ex ->
+                        LOGGER.at(Level.WARNING).log("Failed to publish pending username claim for $claimName", ex)
+                    }
+                }
+            }
         }
 
         private fun isSignatureValid(

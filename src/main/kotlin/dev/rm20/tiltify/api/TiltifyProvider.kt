@@ -5,6 +5,7 @@ import dev.rm20.tiltify.api.models.CampaignData
 import dev.rm20.tiltify.api.models.CampaignMilestone
 import dev.rm20.tiltify.database.DonationData
 import dev.rm20.tiltify.database.DonorProfile
+import dev.rm20.tiltify.database.LinkedTiltifyAccount
 import dev.rm20.tiltify.database.TiltifyDonationsDatabase
 import dev.rm20.tiltify.tiltifyAPI.http.CampaignAPI
 import dev.rm20.tiltify.tiltifyAPI.http.TiltifyHttpClient
@@ -49,5 +50,20 @@ class TiltifyProvider(
 
     override fun getCampaignMilestones(campaignId: String): CompletableFuture<List<CampaignMilestone>> {
         return campaignApi.getCampaignMilestones(campaignId)
+    }
+
+    override fun getLinkedAccountByUuid(uuid: UUID): LinkedTiltifyAccount? {
+        return database.getLinkedAccountByUuid(uuid)
+    }
+
+    override fun getLinkedAccountByTiltifyId(tiltifyUserId: String): LinkedTiltifyAccount? {
+        return database.getLinkedAccountByTiltifyId(tiltifyUserId)
+    }
+
+    override fun hasPlayerDonated(uuid: UUID): Boolean {
+        if (database.getLinkedAccountByUuid(uuid)?.hasDonated == true) {
+            return true
+        }
+        return database.getDonationStatsByUuid(uuid).donationCount > 0
     }
 }

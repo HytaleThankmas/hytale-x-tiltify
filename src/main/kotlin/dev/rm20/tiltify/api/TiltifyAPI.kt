@@ -4,6 +4,7 @@ import dev.rm20.tiltify.api.models.CampaignData
 import dev.rm20.tiltify.api.models.CampaignMilestone
 import dev.rm20.tiltify.database.DonationData
 import dev.rm20.tiltify.database.DonorProfile
+import dev.rm20.tiltify.database.LinkedTiltifyAccount
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -58,4 +59,12 @@ interface TiltifyAPI {
     fun getCampaign(campaignId: String): CompletableFuture<CampaignData>
 
     fun getCampaignMilestones(campaignId: String): CompletableFuture<List<CampaignMilestone>>
+
+    // Account Linking
+
+    fun getLinkedAccountByUuid(uuid: UUID): LinkedTiltifyAccount?
+
+    fun getLinkedAccountByTiltifyId(tiltifyUserId: String): LinkedTiltifyAccount?
+
+    fun hasPlayerDonated(uuid: UUID): Boolean
 }

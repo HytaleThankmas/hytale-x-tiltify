@@ -13,6 +13,7 @@ hytale {
     author("Hytale Thankmas Team")
 
     bundleDependencies = true
+    includesAssetPack = true
     // serverVersion inherited from hytaleWorkspace
 
     depends("Melodic:ThankmasNet", "*")

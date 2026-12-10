@@ -131,4 +131,78 @@ class TiltifyHttpClient(
     }
 
     // API METHODS
+
+    data class OAuthTokenResponse(
+        val accessToken: String,
+        val refreshToken: String?,
+        val expiresIn: Long,
+        val scope: String?
+    )
+
+    data class TiltifyCurrentUser(
+        val id: String,
+        val username: String?,
+        val slug: String?,
+        val email: String?
+    )
+
+
+    fun exchangeAuthorizationCode(code: String, redirectUri: String): CompletableFuture<OAuthTokenResponse> {
+        val requestBody = JSONObject().apply {
+            put("grant_type", "authorization_code")
+            put("client_id", clientId)
+            put("client_secret", clientSecret)
+            put("code", code)
+            put("redirect_uri", redirectUri)
+        }.toString()
+
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create("https://v5api.tiltify.com/oauth/token"))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+            .build()
+
+        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+            .thenApply { response ->
+                if (response.statusCode() !in 200..299) {
+                    throw IllegalStateException("Failed to exchange OAuth code (${response.statusCode()}): ${response.body()}")
+                }
+                val json = JSONObject(response.body())
+                OAuthTokenResponse(
+                    accessToken = json.getString("access_token"),
+                    refreshToken = json.optString("refresh_token").takeIf { it.isNotBlank() },
+                    expiresIn = json.optLong("expires_in", 7200L),
+                    scope = json.optString("scope").takeIf { it.isNotBlank() }
+                )
+            }
+    }
+
+
+    fun getCurrentUser(userAccessToken: String): CompletableFuture<TiltifyCurrentUser> {
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create("https://v5api.tiltify.com/api/public/current-user"))
+            .header("Authorization", "Bearer $userAccessToken")
+            .header("Accept", "application/json")
+            .GET()
+            .build()
+
+        return client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+            .thenApply { response ->
+                if (response.statusCode() !in 200..299) {
+                    throw IllegalStateException("Failed to fetch Tiltify current user (${response.statusCode()}): ${response.body()}")
+                }
+                val root = JSONObject(response.body())
+                val data = root.optJSONObject("data") ?: root
+                val id = data.opt("id")?.toString()?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Tiltify current-user response missing 'id': ${response.body()}")
+                TiltifyCurrentUser(
+                    id = id,
+                    username = data.optString("username").takeIf { it.isNotBlank() }
+                        ?: data.optString("name").takeIf { it.isNotBlank() },
+                    slug = data.optString("slug").takeIf { it.isNotBlank() },
+                    email = data.optString("email").takeIf { it.isNotBlank() }
+                )
+            }
+    }
 }

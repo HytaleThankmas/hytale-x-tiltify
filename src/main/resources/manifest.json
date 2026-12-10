@@ -9,7 +9,7 @@
         }
     ],
     "Website": "https://www.rm20.dev/",
-    "ServerVersion": ">=0.5.7 <0.6.0",
+    "ServerVersion": ">=0.8.0 <0.9.0",
     "Dependencies": {
         "Hytale:AssetModule": "*"
     },
@@ -18,7 +18,7 @@
     },
     "DisabledByDefault": false,
     "Main": "dev.rm20.tiltify.Tiltify",
-    "IncludesAssetPack": false,
+    "IncludesAssetPack": true,
     "UpdateChecker": {
         "CurseForge": ""
     }
