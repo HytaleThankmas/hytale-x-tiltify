@@ -31,11 +31,11 @@ repositories {
 dependencies {
     implementation("org.json:json:20240303")
     implementation("com.github.rm20killer:CodecAnnotation:1.0.0")
-    compileOnly("com.melodic:ThankmasNet:1.0.1")
+    compileOnly("com.melodic:ThankmasNet:1.1.0")
 
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testImplementation("com.melodic:ThankmasNet:1.0.1")
+    testImplementation("com.melodic:ThankmasNet:1.1.0")
     testImplementation("com.google.code.gson:gson:2.11.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
