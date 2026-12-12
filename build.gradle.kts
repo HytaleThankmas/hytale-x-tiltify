@@ -3,7 +3,7 @@ plugins {
     kotlin("jvm") version "2.3.21"
 }
 
-version = "1.0.1"
+version = "1.0.2"
 
 hytale {
     group = "dev.rm20"

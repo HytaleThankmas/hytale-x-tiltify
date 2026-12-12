@@ -10,7 +10,10 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CompletableFuture
 
-class CampaignAPI(private val client: TiltifyHttpClient) {
+class CampaignAPI(private val client: TiltifyHttpClient, private val teamCampaign: Boolean = false) {
+
+    private fun campaignPath(campaignId: String): String =
+        (if (teamCampaign) "/team_campaigns/" else "/campaigns/") + campaignId
 
     data class PublicDonation(
         val id: String,
@@ -23,14 +26,14 @@ class CampaignAPI(private val client: TiltifyHttpClient) {
     )
 
     fun getCampaign(campaignId: String): CompletableFuture<CampaignData> {
-        return client.get("/campaigns/$campaignId").thenApply { json ->
+        return client.get(campaignPath(campaignId)).thenApply { json ->
             val data = json.getJSONObject("data")
             parseCampaignData(data)
         }
     }
 
     fun getCampaignMilestones(campaignId: String): CompletableFuture<List<CampaignMilestone>> {
-        return client.get("/campaigns/$campaignId/milestones").thenApply { json ->
+        return client.get("${campaignPath(campaignId)}/milestones").thenApply { json ->
             val dataArray = json.optJSONArray("data") ?: return@thenApply emptyList()
             val list = mutableListOf<CampaignMilestone>()
             for (i in 0 until dataArray.length()) {
@@ -60,7 +63,7 @@ class CampaignAPI(private val client: TiltifyHttpClient) {
                 return CompletableFuture.completedFuture(collected)
             }
             val endpoint = buildString {
-                append("/campaigns/").append(campaignId).append("/donations?limit=100")
+                append(campaignPath(campaignId)).append("/donations?limit=100")
                 if (!afterCursor.isNullOrBlank()) {
                     append("&after=").append(URLEncoder.encode(afterCursor, StandardCharsets.UTF_8))
                 }

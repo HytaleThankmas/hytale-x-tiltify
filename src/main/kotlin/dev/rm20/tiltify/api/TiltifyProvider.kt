@@ -15,10 +15,11 @@ import java.util.concurrent.CompletableFuture
 
 class TiltifyProvider(
     private val database: TiltifyDonationsDatabase,
-    private val httpClient: TiltifyHttpClient
+    private val httpClient: TiltifyHttpClient,
+    teamCampaign: Boolean = false
 ) : TiltifyAPI {
 
-    private val campaignApi = CampaignAPI(httpClient)
+    private val campaignApi = CampaignAPI(httpClient, teamCampaign)
 
     override fun getDonorProfile(emailOrName: String): DonorProfile? {
         return database.getDonorProfileByEmail(emailOrName)

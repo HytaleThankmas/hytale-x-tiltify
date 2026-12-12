@@ -34,6 +34,12 @@ class TiltifyConfig {
     @CodecAnnotations.Field(value = "EventId", doc = "The Campaign, Team, or Event UUID you wish to subscribe to.")
     var eventId: String = "YOUR_CAMPAIGN_OR_EVENT_ID"
 
+    @CodecAnnotations.Field(value = "CampaignType", doc = "What EventId points at: \"campaign\" or \"team_campaign\". Team campaigns are read from Tiltify's team campaign API and only offer public donation webhooks.")
+    var campaignType: String = "campaign"
+
+    val isTeamCampaign: Boolean
+        get() = campaignType.trim().equals("team_campaign", ignoreCase = true)
+
     @CodecAnnotations.Field(value = "WebhookSecret", doc = "The secret key used to verify HMAC SHA-256 signatures from Tiltify.")
     var webhookSecret: String = "YOUR_WEBHOOK_SECRET_KEY"
 

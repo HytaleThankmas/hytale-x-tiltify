@@ -67,7 +67,8 @@ object SubscribeManager {
         val url = "https://v5api.tiltify.com/api/private/webhook_endpoints/${config.webhookEndpointId}/webhook_subscriptions/${config.eventId}"
 
         val payload = JSONObject().apply {
-            put("event_types", listOf("private:direct:donation_updated", "private:indirect:donation_updated"))
+            val visibility = if (config.isTeamCampaign) "public" else "private"
+            put("event_types", listOf("$visibility:direct:donation_updated", "$visibility:indirect:donation_updated"))
         }
 
         val request = HttpRequest.newBuilder()

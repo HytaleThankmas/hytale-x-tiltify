@@ -64,7 +64,7 @@ class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
     private val subscribedAsLeader = AtomicBoolean(false)
     private val syncedOnStart = AtomicBoolean(false)
 
-    val api: TiltifyAPI by lazy { TiltifyProvider(database, httpClient) }
+    val api: TiltifyAPI by lazy { TiltifyProvider(database, httpClient, config.isTeamCampaign) }
 
     companion object {
         const val DONATION_BUS_TOPIC = TiltifyDonationsDatabase.DONATION_BUS_TOPIC
@@ -224,7 +224,7 @@ class Tiltify(init: JavaPluginInit) : JavaPlugin(init) {
             return
         }
         try {
-            val donations = CampaignAPI(httpClient).getCampaignDonations(campaignId).join()
+            val donations = CampaignAPI(httpClient, config.isTeamCampaign).getCampaignDonations(campaignId).join()
             var insertedCount = 0
             for (d in donations) {
                 if (database.donationExists(d.id)) continue
