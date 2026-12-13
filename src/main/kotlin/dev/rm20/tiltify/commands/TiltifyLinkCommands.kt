@@ -69,6 +69,10 @@ class LinkCommand(
     private val ioExecutor: ExecutorService
 ) : AbstractPlayerCommand("link", "Link your Hytale account to Tiltify") {
 
+    init {
+        requireNoPermission()
+    }
+
     override fun execute(
         @Nonnull context: CommandContext,
         @Nonnull store: Store<EntityStore>,
@@ -87,6 +91,7 @@ class TiltifyCommand(
 ) : AbstractCommandCollection("tiltify", "Tiltify commands") {
 
     init {
+        requireNoPermission()
         addSubCommand(LinkSubCommand())
         addSubCommand(ConfirmSubCommand())
         addSubCommand(TotalSubCommand())
@@ -97,6 +102,10 @@ class TiltifyCommand(
 
     private inner class LinkSubCommand :
         AbstractPlayerCommand("link", "Link your Hytale account to Tiltify") {
+
+        init {
+            requireNoPermission()
+        }
 
         override fun execute(
             @Nonnull context: CommandContext,
@@ -111,6 +120,10 @@ class TiltifyCommand(
 
     private inner class ConfirmSubCommand :
         AbstractPlayerCommand("confirm", "Confirm a username-matched Tiltify donation") {
+
+        init {
+            requireNoPermission()
+        }
 
         override fun execute(
             @Nonnull context: CommandContext,
@@ -160,6 +173,7 @@ class TiltifyCommand(
         AbstractPlayerCommand("total", "Show your Tiltify link status and total donated") {
 
         init {
+            requireNoPermission()
             addAliases("donated", "status")
         }
 
